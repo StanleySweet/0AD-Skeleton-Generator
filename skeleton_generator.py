@@ -1,176 +1,178 @@
-"""Allow basic operations with XML"""
-import xml.etree.ElementTree as ET
+"""Generate 0 A.D. skeleton definitions (art/skeletons/*.xml) from COLLADA (.dae) files.
+
+The output follows what source/collada/StdSkeletons.cpp expects:
+- bones are matched by the COLLADA node ``name`` (FCDSceneNode::GetName), so names are kept verbatim;
+- the <identifier><root> must be the name of an ancestor of the skinned joints;
+- nodes named "prop-*" / "prop_*" are prop points, not bones.
+"""
+import argparse
 import os
+import re
+import sys
+import xml.etree.ElementTree as ET
 
-COLLADA_SCHEMA_TEXT = "{http://www.collada.org/2005/11/COLLADASchema}"
-INPUT_DIRECTORY = os.path.dirname(os.path.realpath(__file__)) + "/input/"
-OUTPUT_DIRECTORY = os.path.dirname(os.path.realpath(__file__)) + "/output/"
+NS = "{http://www.collada.org/2005/11/COLLADASchema}"
+SCRIPT_DIRECTORY = os.path.dirname(os.path.realpath(__file__))
+INPUT_DIRECTORY = os.path.join(SCRIPT_DIRECTORY, "input")
+OUTPUT_DIRECTORY = os.path.join(SCRIPT_DIRECTORY, "output")
 
-TREE = 0
-ROOT = 0
+# Prop points use the same prefixes as PMDConvert.cpp.
+PROP_POINT = re.compile(r"^prop[-_]")
 
-def generate_skeletons_blender(input_dir, output_dir):
-    """ Generate a skeleton for every file in the input folder """
-    for file in get_dae_files():
-        global TREE
-        global ROOT
-        global INPUT_DIRECTORY
-        global OUTPUT_DIRECTORY
-        INPUT_DIRECTORY = input_dir
-        OUTPUT_DIRECTORY = output_dir
-        TREE = ET.parse(INPUT_DIRECTORY + file)
-        ROOT = TREE.getroot()
-        save_skeleton_file()
 
-def generate_skeletons():
-    """ Generate a skeleton for every file in the input folder """
-    for file in get_dae_files():
-        global TREE
-        global ROOT
-        TREE = ET.parse(INPUT_DIRECTORY + file)
-        ROOT = TREE.getroot()
-        save_skeleton_file()
+def get_weighted_joints(dae_root):
+    """Return the joint references (sid or id) that have a non-zero weight in any skin, or None without skins."""
+    skins = list(dae_root.iter(NS + "skin"))
+    if not skins:
+        return None
+    weighted = set()
+    for skin in skins:
+        sources = {source.get("id"): source for source in skin.findall(NS + "source")}
+        vertex_weights = skin.find(NS + "vertex_weights")
+        inputs = {i.get("semantic"): (i.get("source")[1:], int(i.get("offset")))
+                  for i in vertex_weights.findall(NS + "input")}
+        names = sources[inputs["JOINT"][0]].find(NS + "Name_array").text.split()
+        weights = [float(w) for w in sources[inputs["WEIGHT"][0]].find(NS + "float_array").text.split()]
+        indices = [int(i) for i in vertex_weights.find(NS + "v").text.split()]
+        for i in range(0, len(indices), len(inputs)):
+            joint = indices[i + inputs["JOINT"][1]]
+            # Joint index -1 binds to the bind shape matrix, not a bone.
+            if joint >= 0 and weights[indices[i + inputs["WEIGHT"][1]]] > 0:
+                weighted.add(names[joint])
+    return weighted
 
-def get_dae_files():
-    """ Returns a list of dae files in the input directory """
-    files = []
-    for file in os.listdir(INPUT_DIRECTORY):
-        if ".dae" not in file:
-            continue
-        files.append(file)
-    return files
 
-def get_bone_names():
-    """ Get the name of the bones inside of the dae file. """
-    bone_list = []
-    node = ROOT.find(COLLADA_SCHEMA_TEXT + "library_controllers/" +
-                     COLLADA_SCHEMA_TEXT + "controller/" +
-                     COLLADA_SCHEMA_TEXT + "skin/"+
-                     COLLADA_SCHEMA_TEXT + "source/"
-                    )
-    bone_list = node.text.split()
-    return bone_list
+def make_is_bone(weighted):
+    """Build the bone filter: joints that deform the mesh, or have a descendant that does (keeps hierarchy)."""
+    cache = {}
 
-def get_armature_name():
-    "Gets the name of the armature"
-    node = ROOT.find(COLLADA_SCHEMA_TEXT + "library_visual_scenes/" +
-                     COLLADA_SCHEMA_TEXT + "visual_scene/")
-    return node.attrib.get("name")
+    def is_bone(node):
+        if node.tag != NS + "node" or node.get("type") != "JOINT" or PROP_POINT.match(node.get("name", "")):
+            return False
+        if weighted is None:
+            return True
+        if node not in cache:
+            cache[node] = (node.get("sid") in weighted or node.get("id") in weighted
+                           or any(is_bone(child) for child in node.findall(NS + "node")))
+        return cache[node]
 
-def is_a_skeleton_node(xml_node):
-    """Defines wether the node belongs to the skeleton or not"""
-    return not COLLADA_SCHEMA_TEXT + "node" == xml_node.tag
+    return is_bone
 
-def get_skeleton_bones(recursive_function):
-    """ Returns a string in 0ad format containing all the bones with their hierarchy"""
-    current_path = (COLLADA_SCHEMA_TEXT + "library_visual_scenes/"
-                    + COLLADA_SCHEMA_TEXT + "visual_scene/"
-                    + COLLADA_SCHEMA_TEXT + "node/")
-    string = ""
-    node = ROOT.findall(current_path)
-    for subnode in node:
-        if is_a_skeleton_node(subnode):
-            continue
 
-        string += recursive_function(subnode.findall("./"), subnode)
+def find_root_bones(node, is_bone, parent=None):
+    """Return [(parent, joint)] for the top-most joints anywhere below node."""
+    roots = []
+    for child in node.findall(NS + "node"):
+        if child.get("type") == "JOINT":
+            if is_bone(child):
+                roots.append((parent, child))
+        else:
+            roots += find_root_bones(child, is_bone, child)
+    return roots
 
-    return string
 
-def get_sub_nodes(xml_node, xml_node_path):
-    """ Returns a string containing the child nodes recursively"""
-    subnode_text = ""
-    for xml_subnode in xml_node:
-        xml_subnodes = xml_subnode.findall(xml_node_path)
-        subnode_text += recursive_load(xml_subnodes, xml_subnode)
-    return subnode_text
+def add_bones(xml_parent, node, is_bone, with_target):
+    """Recursively append <bone> elements for node and its child joints."""
+    bone = ET.SubElement(xml_parent, "bone", name=node.get("name"))
+    if with_target:
+        ET.SubElement(bone, "target").text = node.get("name")
+    for child in node.findall(NS + "node"):
+        if is_bone(child):
+            add_bones(bone, child, is_bone, with_target)
 
-def get_sub_nodes_target(xml_node, xml_node_path):
-    """ Returns a string containing the child nodes recursively"""
-    subnode_text = ""
-    for xml_subnode in xml_node:
-        xml_subnodes = xml_subnode.findall(xml_node_path)
-        subnode_text += recursive_load_target(xml_subnodes, xml_subnode)
-    return subnode_text
 
-def recursive_load(xml_node, xml_node_root):
-    """Recursively load all nodes"""
-    if is_a_skeleton_node(xml_node_root):
-        return ""
+def check_dae(dae_root):
+    """Return warnings for the mesh problems source/tools/entity/validate_dae.py reports."""
+    warnings = []
+    for ctr in dae_root.iter(NS + "controller"):
+        for child in ctr:
+            if child.tag not in (NS + "skin", NS + "asset", NS + "extra"):
+                warnings.append("controller '%s' contains an invalid controller <%s>, only <skin> is supported"
+                                % (ctr.get("id"), child.tag[len(NS):]))
+        for vcount in ctr.iter(NS + "vcount"):
+            counts = (vcount.text or "").split()
+            no_weight = counts.count("0")
+            if no_weight:
+                warnings.append("controller '%s' has %i (out of %i) vertices with no weight and no bone assigned."
+                                " Use P294 to find them in Blender." % (ctr.get("id"), no_weight, len(counts)))
+    return warnings
 
-    if "prop" in xml_node_root.attrib['id']:
-        return ""
-    if "IK" in xml_node_root.attrib['id']:
-        return ""
 
-    return ("<bone name=\"" + xml_node_root.attrib["name"].replace(get_armature_name() + '_', '')
-            + "\">" + get_sub_nodes(xml_node, "./")
-            + "</bone>")
+def build_skeleton(dae_path, weighted_only=False):
+    """Return (armature name, <skeletons> element) for a .dae file.
 
-def recursive_load_target(xml_node, xml_node_root):
-    """Recursively load all nodes"""
-    if is_a_skeleton_node(xml_node_root):
-        return ""
+    weighted_only drops joints that deform no vertex: smaller skeleton, but it then depends on
+    the mesh, so models and animations of one rig may get different, incompatible bone IDs.
+    """
+    dae_root = ET.parse(dae_path).getroot()
+    for warning in check_dae(dae_root):
+        print("Warning: " + os.path.basename(dae_path) + ": " + warning, file=sys.stderr)
+    is_bone = make_is_bone(get_weighted_joints(dae_root) if weighted_only else None)
+    scene = dae_root.find(
+        NS + "library_visual_scenes/" + NS + "visual_scene")
+    if scene is None:
+        raise ValueError("no <visual_scene>")
 
-    if "prop" in xml_node_root.attrib['id']:
-        return ""
-    if "IK" in xml_node_root.attrib['id']:
-        return ""
-    return ("<bone name=\"" + xml_node_root.attrib["name"].replace(get_armature_name() + '_', '') 
-            + "\"><target>"+ xml_node_root.attrib["name"].replace(get_armature_name() + '_', '') + "</target>"
-            + get_sub_nodes_target(xml_node, "./")
-            + "</bone>")
+    roots = find_root_bones(scene, is_bone)
+    if not roots:
+        raise ValueError("no joints found")
+    armatures = {id(parent): parent for parent, _ in roots}
+    if len(armatures) > 1:
+        raise ValueError("more than one armature, export them in separate files")
+    armature = roots[0][0]
 
-def write_xml():
-    """Returns the skeleton xml string"""
-    string = "<?xml version='1.0' encoding='utf8'?>"
-    string += "<skeletons>"
-    string += "<standard_skeleton title=\""+ get_armature_name().replace("_", " ") + "\" id=\""
-    string += get_armature_name().replace(" ", "_") +"\">"
-    string += get_skeleton_bones(recursive_load)
-    string += "</standard_skeleton>"
-    string += "<skeleton title=\""+ get_armature_name().replace('_', ' ') + "\" target=\""
-    string += get_armature_name().replace(" ", "_") + "\">"
-    string += "<identifier><root>" + get_root_bone().replace(get_armature_name() + '_', '') + "</root></identifier>"
-    string += get_skeleton_bones(recursive_load_target)
-    string += "</skeleton>"
-    string += "</skeletons>"
-    return string
-
-def save_skeleton_file():
-    """Save the final skeleton file"""
-    file_tree = ET.fromstring(write_xml())
-    indent(file_tree)
-    document = ET.ElementTree(file_tree)
-    document.write(OUTPUT_DIRECTORY + get_armature_name() + ".xml", encoding='utf-8', xml_declaration=True, short_empty_elements=True)
-    print("Done generating file: " + OUTPUT_DIRECTORY + get_armature_name() +".xml")
-
-def get_root_bone():
-    """Get the root bone """
-    nodes = ROOT.findall(COLLADA_SCHEMA_TEXT + "library_visual_scenes/" +
-                         COLLADA_SCHEMA_TEXT + "visual_scene/" +
-                         COLLADA_SCHEMA_TEXT + "node/")
-
-    for node in nodes:
-        if is_a_skeleton_node(node):
-            continue
-
-        return node.attrib["name"]
-
-    return ""
-
-def indent(elem, level=0):
-    i = "\n" + level*"  "
-    if len(elem):
-        if not elem.text or not elem.text.strip():
-            elem.text = i + "  "
-        if not elem.tail or not elem.tail.strip():
-            elem.tail = i
-        for elem in elem:
-            indent(elem, level+1)
-        if not elem.tail or not elem.tail.strip():
-            elem.tail = i
+    # The loader walks up from a skinned joint until a name matches <root>, so with several
+    # root bones only the armature node is guaranteed to be an ancestor of all of them.
+    if len(roots) == 1:
+        identifier = roots[0][1].get("name")
+    elif armature is not None:
+        identifier = armature.get("name")
     else:
-        if level and (not elem.tail or not elem.tail.strip()):
-            elem.tail = i
+        raise ValueError("several root joints without a parent node, add a single root bone")
 
-generate_skeletons()
+    name = armature.get("name") if armature is not None else os.path.splitext(os.path.basename(dae_path))[0]
+
+    skeletons = ET.Element("skeletons")
+    standard = ET.SubElement(skeletons, "standard_skeleton",
+                             title=name.replace("_", " "), id=name.replace(" ", "_"))
+    mapped = ET.SubElement(skeletons, "skeleton",
+                           title=name.replace("_", " "), target=name.replace(" ", "_"))
+    ET.SubElement(ET.SubElement(mapped, "identifier"), "root").text = identifier
+    for _, root in roots:
+        add_bones(standard, root, is_bone, False)
+        add_bones(mapped, root, is_bone, True)
+    return name, skeletons
+
+
+def generate_skeletons(input_dir=INPUT_DIRECTORY, output_dir=OUTPUT_DIRECTORY, weighted_only=False):
+    """Generate a skeleton file for every .dae file in input_dir. Returns the number of failures."""
+    failures = 0
+    for file in sorted(os.listdir(input_dir)):
+        if not file.lower().endswith(".dae"):
+            continue
+        try:
+            name, skeletons = build_skeleton(os.path.join(input_dir, file), weighted_only)
+        except (ET.ParseError, ValueError) as error:
+            print("Skipping " + file + ": " + str(error), file=sys.stderr)
+            failures += 1
+            continue
+        ET.indent(skeletons)
+        output_path = os.path.join(output_dir, name + ".xml")
+        ET.ElementTree(skeletons).write(output_path, encoding="utf-8", xml_declaration=True)
+        print("Done generating file: " + output_path)
+    return failures
+
+
+# Kept for callers using the old name.
+generate_skeletons_blender = generate_skeletons
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--input", default=INPUT_DIRECTORY, help="folder with .dae files")
+    parser.add_argument("--output", default=OUTPUT_DIRECTORY, help="folder for the skeleton .xml files")
+    parser.add_argument("--weighted-only", action="store_true",
+                        help="only export joints that deform the mesh (and their parents); "
+                             "the skeleton then depends on the mesh, use the same file for model and animations")
+    args = parser.parse_args()
+    sys.exit(1 if generate_skeletons(args.input, args.output, args.weighted_only) else 0)

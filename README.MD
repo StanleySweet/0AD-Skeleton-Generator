@@ -6,7 +6,7 @@ A .DAE file parser to extract the skeleton in 0AD XML file format, written in Py
 REQUIREMENTS
 ============
 
-Python 3.5 or above. (Tested with Python 3.6.1)
+Python 3.9 or above.
 
 USAGE
 =====
