@@ -20,6 +20,19 @@ OUTPUT_DIRECTORY = os.path.join(SCRIPT_DIRECTORY, "output")
 PROP_POINT = re.compile(r"^prop[-_]")
 
 
+def fcollada_name(node):
+    """Node name as FCollada's FCDEntity::CleanName stores it, which is what the loader compares.
+
+    '.' and every other character outside [A-Za-z0-9_-] become '_', a leading non-letter becomes '_'.
+    """
+    name = node.get("name", "")[:512]
+    return re.sub(r"[^A-Za-z_]", "_", name[:1]) + re.sub(r"[^A-Za-z0-9_-]", "_", name[1:])
+
+
+assert fcollada_name(ET.Element("node", name="Leg.L")) == "Leg_L"
+assert fcollada_name(ET.Element("node", name="1-a.b")) == "_-a_b"
+
+
 def get_weighted_joints(dae_root):
     """Return the joint references (sid or id) that have a non-zero weight in any skin, or None without skins."""
     skins = list(dae_root.iter(NS + "skin"))
@@ -47,7 +60,7 @@ def make_is_bone(weighted):
     cache = {}
 
     def is_bone(node):
-        if node.tag != NS + "node" or node.get("type") != "JOINT" or PROP_POINT.match(node.get("name", "")):
+        if node.tag != NS + "node" or node.get("type") != "JOINT" or PROP_POINT.match(fcollada_name(node)):
             return False
         if weighted is None:
             return True
@@ -73,9 +86,9 @@ def find_root_bones(node, is_bone, parent=None):
 
 def add_bones(xml_parent, node, is_bone, with_target):
     """Recursively append <bone> elements for node and its child joints."""
-    bone = ET.SubElement(xml_parent, "bone", name=node.get("name"))
+    bone = ET.SubElement(xml_parent, "bone", name=fcollada_name(node))
     if with_target:
-        ET.SubElement(bone, "target").text = node.get("name")
+        ET.SubElement(bone, "target").text = fcollada_name(node)
     for child in node.findall(NS + "node"):
         if is_bone(child):
             add_bones(bone, child, is_bone, with_target)
@@ -124,9 +137,9 @@ def build_skeleton(dae_path, weighted_only=False):
     # The loader walks up from a skinned joint until a name matches <root>, so with several
     # root bones only the armature node is guaranteed to be an ancestor of all of them.
     if len(roots) == 1:
-        identifier = roots[0][1].get("name")
+        identifier = fcollada_name(roots[0][1])
     elif armature is not None:
-        identifier = armature.get("name")
+        identifier = fcollada_name(armature)
     else:
         raise ValueError("several root joints without a parent node, add a single root bone")
 
@@ -141,6 +154,11 @@ def build_skeleton(dae_path, weighted_only=False):
     for _, root in roots:
         add_bones(standard, root, is_bone, False)
         add_bones(mapped, root, is_bone, True)
+
+    # GPUSkinnedModelRenderer.cpp ENSUREs bones + 1 (model root) <= 192.
+    bone_count = len(list(standard.iter("bone")))
+    if bone_count + 1 > 192:
+        raise ValueError("too many bones %i/191%s" % (bone_count, "" if weighted_only else ", try --weighted-only"))
     return name, skeletons
 
 

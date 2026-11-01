@@ -11,7 +11,45 @@ Python 3.9 or above.
 USAGE
 =====
 
-To use, just drop the dae files in the input folder and launch the script using something like python ./skeleton_generator.py then you'll get every file in the output folder. Be careful, if you have two armatures with the same name they will get overwritten.
+Drop the .dae files in the `input` folder and run:
+
+```
+python3 ./skeleton_generator.py
+```
+
+One skeleton file per armature is written to the `output` folder, named after the armature. Be careful, if you have two armatures with the same name they will get overwritten.
+
+Options:
+
+- `--input DIR`: folder with the .dae files (default: `input`).
+- `--output DIR`: folder for the skeleton .xml files (default: `output`).
+- `--weighted-only`: only export joints that deform the mesh, plus their parents. The skeleton then depends on the mesh, so generate it from the model, not from an animation-only export, and use the same file for the model and all its animations.
+
+The script exits with code 1 if any file was skipped.
+
+From Blender or another script, call `generate_skeletons(input_dir, output_dir, weighted_only=False)`.
+
+WHAT THE OUTPUT MATCHES IN THE ENGINE
+=====================================
+
+- Bone names are written the way FCollada stores them: `.` and every character outside `[A-Za-z0-9_-]` become `_` (so `Leg.L` becomes `Leg_L`), and a first character that is not a letter becomes `_`.
+- Nodes named `prop-*` or `prop_*` are prop points and are not exported as bones.
+- With a single root bone, it is the skeleton identifier. With several root bones, the armature node is used instead.
+- By default every joint is exported, so one rig always gives the same bone IDs.
+
+CHECKS
+======
+
+Warnings (the file is still generated), same as `source/tools/entity/validate_dae.py`:
+
+- a controller that is not a `<skin>` (for example `<morph>`);
+- vertices with no weight and no bone assigned.
+
+Errors (the file is skipped):
+
+- more than 191 bones (the engine allows 192 including the model root);
+- no joints, or more than one armature in the file;
+- several root joints without a parent node.
 
 LICENSE
 =======
