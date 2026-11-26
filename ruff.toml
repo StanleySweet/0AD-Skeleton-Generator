@@ -1,0 +1,5 @@
+line-length = 120
+force-exclude = true
+
+[lint]
+select = ["E", "F", "I", "B"]

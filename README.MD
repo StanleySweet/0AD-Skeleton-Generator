@@ -13,7 +13,7 @@ USAGE
 
 Drop the .dae files in the `input` folder and run:
 
-```
+```sh
 python3 ./skeleton_generator.py
 ```
 
@@ -56,7 +56,7 @@ TESTS
 
 Gherkin scenarios (behave) in `tests/features`, with 100% line and branch coverage of `skeleton_generator.py`:
 
-```
+```sh
 pip install -r tests/requirements.txt
 tests/run.sh
 ```

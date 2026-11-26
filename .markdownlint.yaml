@@ -1,0 +1,7 @@
+# Long lines are fine in prose. The README has one top-level heading per section
+# and the license file starts with plain text.
+MD013: false
+MD025: false
+MD041: false
+MD003:
+  style: setext_with_atx
