@@ -51,6 +51,16 @@ Errors (the file is skipped):
 - no joints, or more than one armature in the file;
 - several root joints without a parent node.
 
+TESTS
+=====
+
+Gherkin scenarios (behave) in `tests/features`, with 100% line and branch coverage of `skeleton_generator.py`:
+
+```
+pip install -r tests/requirements.txt
+tests/run.sh
+```
+
 LICENSE
 =======
 
