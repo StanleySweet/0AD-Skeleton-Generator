@@ -20,7 +20,8 @@ jobs:
       - run: pre-commit run --all-files --show-diff-on-failure
 
   test:
-    runs-on: ubuntu-latest
+    # Python 3.9 has no build for newer Ubuntu images.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.9", "3.x"]
