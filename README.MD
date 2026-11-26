@@ -1,6 +1,8 @@
 0AD SKELETON GENERATOR
 ======================
 
+[![CI](https://github.com/StanleySweet/0AD-Skeleton-Generator/actions/workflows/ci.yml/badge.svg)](https://github.com/StanleySweet/0AD-Skeleton-Generator/actions/workflows/ci.yml)
+
 A .DAE file parser to extract the skeleton in 0AD XML file format, written in Python.
 
 REQUIREMENTS
