@@ -5,6 +5,7 @@ The output follows what source/collada/StdSkeletons.cpp expects:
 - the <identifier><root> must be the name of an ancestor of the skinned joints;
 - nodes named "prop-*" / "prop_*" are prop points, not bones.
 """
+
 import argparse
 import os
 import re
@@ -42,8 +43,9 @@ def get_weighted_joints(dae_root):
     for skin in skins:
         sources = {source.get("id"): source for source in skin.findall(NS + "source")}
         vertex_weights = skin.find(NS + "vertex_weights")
-        inputs = {i.get("semantic"): (i.get("source")[1:], int(i.get("offset")))
-                  for i in vertex_weights.findall(NS + "input")}
+        inputs = {
+            i.get("semantic"): (i.get("source")[1:], int(i.get("offset"))) for i in vertex_weights.findall(NS + "input")
+        }
         names = sources[inputs["JOINT"][0]].find(NS + "Name_array").text.split()
         weights = [float(w) for w in sources[inputs["WEIGHT"][0]].find(NS + "float_array").text.split()]
         indices = [int(i) for i in vertex_weights.find(NS + "v").text.split()]
@@ -65,8 +67,11 @@ def make_is_bone(weighted):
         if weighted is None:
             return True
         if node not in cache:
-            cache[node] = (node.get("sid") in weighted or node.get("id") in weighted
-                           or any(is_bone(child) for child in node.findall(NS + "node")))
+            cache[node] = (
+                node.get("sid") in weighted
+                or node.get("id") in weighted
+                or any(is_bone(child) for child in node.findall(NS + "node"))
+            )
         return cache[node]
 
     return is_bone
@@ -100,14 +105,18 @@ def check_dae(dae_root):
     for ctr in dae_root.iter(NS + "controller"):
         for child in ctr:
             if child.tag not in (NS + "skin", NS + "asset", NS + "extra"):
-                warnings.append("controller '%s' contains an invalid controller <%s>, only <skin> is supported"
-                                % (ctr.get("id"), child.tag[len(NS):]))
+                warnings.append(
+                    "controller '%s' contains an invalid controller <%s>, only <skin> is supported"
+                    % (ctr.get("id"), child.tag[len(NS) :])
+                )
         for vcount in ctr.iter(NS + "vcount"):
             counts = (vcount.text or "").split()
             no_weight = counts.count("0")
             if no_weight:
-                warnings.append("controller '%s' has %i (out of %i) vertices with no weight and no bone assigned."
-                                " Use P294 to find them in Blender." % (ctr.get("id"), no_weight, len(counts)))
+                warnings.append(
+                    "controller '%s' has %i (out of %i) vertices with no weight and no bone assigned."
+                    " Use P294 to find them in Blender." % (ctr.get("id"), no_weight, len(counts))
+                )
     return warnings
 
 
@@ -121,8 +130,7 @@ def build_skeleton(dae_path, weighted_only=False):
     for warning in check_dae(dae_root):
         print("Warning: " + os.path.basename(dae_path) + ": " + warning, file=sys.stderr)
     is_bone = make_is_bone(get_weighted_joints(dae_root) if weighted_only else None)
-    scene = dae_root.find(
-        NS + "library_visual_scenes/" + NS + "visual_scene")
+    scene = dae_root.find(NS + "library_visual_scenes/" + NS + "visual_scene")
     if scene is None:
         raise ValueError("no <visual_scene>")
 
@@ -146,10 +154,8 @@ def build_skeleton(dae_path, weighted_only=False):
     name = armature.get("name") if armature is not None else os.path.splitext(os.path.basename(dae_path))[0]
 
     skeletons = ET.Element("skeletons")
-    standard = ET.SubElement(skeletons, "standard_skeleton",
-                             title=name.replace("_", " "), id=name.replace(" ", "_"))
-    mapped = ET.SubElement(skeletons, "skeleton",
-                           title=name.replace("_", " "), target=name.replace(" ", "_"))
+    standard = ET.SubElement(skeletons, "standard_skeleton", title=name.replace("_", " "), id=name.replace(" ", "_"))
+    mapped = ET.SubElement(skeletons, "skeleton", title=name.replace("_", " "), target=name.replace(" ", "_"))
     ET.SubElement(ET.SubElement(mapped, "identifier"), "root").text = identifier
     for _, root in roots:
         add_bones(standard, root, is_bone, False)
@@ -189,8 +195,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--input", default=INPUT_DIRECTORY, help="folder with .dae files")
     parser.add_argument("--output", default=OUTPUT_DIRECTORY, help="folder for the skeleton .xml files")
-    parser.add_argument("--weighted-only", action="store_true",
-                        help="only export joints that deform the mesh (and their parents); "
-                             "the skeleton then depends on the mesh, use the same file for model and animations")
+    parser.add_argument(
+        "--weighted-only",
+        action="store_true",
+        help="only export joints that deform the mesh (and their parents); "
+        "the skeleton then depends on the mesh, use the same file for model and animations",
+    )
     args = parser.parse_args()
     sys.exit(1 if generate_skeletons(args.input, args.output, args.weighted_only) else 0)

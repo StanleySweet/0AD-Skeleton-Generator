@@ -24,7 +24,12 @@ def render_nodes(rows):
         name = row["name"]
         inner = "".join(render(child) for child in children.get(name, []) if name)
         return "<node id=%s sid=%s name=%s type=%s>%s</node>" % (
-            quoteattr("id_" + name), quoteattr(name), quoteattr(name), quoteattr(row["type"]), inner)
+            quoteattr("id_" + name),
+            quoteattr(name),
+            quoteattr(name),
+            quoteattr(row["type"]),
+            inner,
+        )
 
     return "".join(render(row) for row in children.get("", []))
 
@@ -33,7 +38,8 @@ def render_dae(spec):
     scene = ""
     if spec["rows"] is not None:
         scene = "<library_visual_scenes><visual_scene>%s</visual_scene></library_visual_scenes>" % render_nodes(
-            spec["rows"])
+            spec["rows"]
+        )
     controllers = "<library_controllers>%s</library_controllers>" % "".join(spec["controllers"])
     return HEADER + scene + controllers + "</COLLADA>"
 
@@ -55,13 +61,14 @@ def skin_xml(identifier, names, vertices):
         '<input semantic="JOINT" source="#{i}-joints" offset="0"/>'
         '<input semantic="WEIGHT" source="#{i}-weights" offset="1"/>'
         "<vcount>{counts}</vcount><v>{pairs}</v></vertex_weights></skin></controller>"
-    ).format(i=identifier, n=len(names), names=" ".join(names), weights=weights,
-             m=len(vertices), counts=counts, pairs=pairs)
+    ).format(
+        i=identifier, n=len(names), names=" ".join(names), weights=weights, m=len(vertices), counts=counts, pairs=pairs
+    )
 
 
 @given('a DAE "{filename}" with nodes:')
 def step_nodes(context, filename):
-    dae(context, filename)["rows"] = [dict(zip(context.table.headings, row.cells)) for row in context.table]
+    dae(context, filename)["rows"] = [row.as_dict() for row in context.table]
 
 
 @given('a DAE "{filename}" without a visual scene')
@@ -72,8 +79,7 @@ def step_no_scene(context, filename):
 @given('a DAE "{filename}" with a chain of {count:d} bones')
 def step_chain(context, filename, count):
     rows = [{"name": "Rig", "parent": "", "type": "NODE"}]
-    rows += [{"name": "b%i" % i, "parent": "Rig" if i == 0 else "b%i" % (i - 1), "type": "JOINT"}
-             for i in range(count)]
+    rows += [{"name": "b%i" % i, "parent": "Rig" if i == 0 else "b%i" % (i - 1), "type": "JOINT"} for i in range(count)]
     dae(context, filename)["rows"] = rows
 
 
@@ -116,7 +122,8 @@ def step_asset_extra(context, filename):
 @given('the DAE "{filename}" has a controller with an empty vcount')
 def step_empty_vcount(context, filename):
     dae(context, filename)["controllers"].append(
-        '<controller id="c"><skin><vertex_weights><vcount/></vertex_weights></skin></controller>')
+        '<controller id="c"><skin><vertex_weights><vcount/></vertex_weights></skin></controller>'
+    )
 
 
 def write_inputs(context):
@@ -155,7 +162,8 @@ def step_generate_legacy(context):
 def step_run(context, arguments):
     write_inputs(context)
     argv = ["skeleton_generator.py"] + arguments.replace("INPUT", context.input).replace(
-        "OUTPUT", context.output).split()
+        "OUTPUT", context.output
+    ).split()
     out, err = io.StringIO(), io.StringIO()
     old_argv, sys.argv = sys.argv, argv
     try:
