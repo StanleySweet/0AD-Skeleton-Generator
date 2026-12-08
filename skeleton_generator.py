@@ -93,6 +93,15 @@ def find_root_bones(node, is_bone, parent=None):
     return roots
 
 
+def joint_tree(group, is_bone):
+    """The joints below the root joints of one armature, as nested (name, children) tuples."""
+
+    def tree(node):
+        return (fcollada_name(node), tuple(tree(child) for child in node.findall(NS + "node") if is_bone(child)))
+
+    return tuple(tree(joint) for _, joint in group)
+
+
 def add_bones(xml_parent, node, is_bone, with_target):
     """Recursively append <bone> elements for node and its child joints."""
     bone = ET.SubElement(xml_parent, "bone", name=fcollada_name(node))
@@ -141,9 +150,16 @@ def build_skeleton(dae_path, weighted_only=False):
     roots = find_root_bones(scene, is_bone)
     if not roots:
         raise ValueError("no joints found")
-    armatures = {id(parent): parent for parent, _ in roots}
+    armatures = {}
+    for parent, joint in roots:
+        armatures.setdefault(id(parent), []).append((parent, joint))
     if len(armatures) > 1:
-        raise ValueError("more than one armature, export them in separate files")
+        # A copy of the same rig (same joints, same names) is harmless: the loader finds the same root in either.
+        # Use the first one. Different rigs cannot be told apart, so they stay an error.
+        first = next(iter(armatures.values()))
+        if any(joint_tree(group, is_bone) != joint_tree(first, is_bone) for group in armatures.values()):
+            raise ValueError("more than one armature, export them in separate files")
+        roots = first
     armature = roots[0][0]
 
     # The loader walks up from a skinned joint until a name matches <root>, so with several

@@ -50,7 +50,7 @@ Warnings (the file is still generated), same as `source/tools/entity/validate_da
 Errors (the file is skipped):
 
 - more than 191 bones (the engine allows 192 including the model root);
-- no joints, or more than one armature in the file;
+- no joints, or more than one armature in the file (a copy of the same armature, with the same joints, is used once);
 - several root joints without a parent node.
 
 TESTS

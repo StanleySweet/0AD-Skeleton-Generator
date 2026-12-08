@@ -71,7 +71,7 @@ Feature: Generate a skeleton file from a DAE rig
     When I generate the skeletons
     Then the skeleton "Rig" has the bones "Root,property"
 
-  Scenario: Two armatures in one file
+  Scenario: Two armatures with different joints in one file
     Given a DAE "rig.dae" with nodes:
       | name | parent | type  |
       | R1   |        | NODE  |
@@ -80,6 +80,18 @@ Feature: Generate a skeleton file from a DAE rig
       | B    | R2     | JOINT |
     When I generate the skeletons
     Then the file "rig.dae" is skipped with "more than one armature"
+
+  Scenario: A copy of the same armature is used once
+    Given a DAE "rig.dae" with nodes:
+      | name | parent | type  |
+      | Rig  |        | NODE  |
+      | Root | Rig    | JOINT |
+      | Leaf | Root   | JOINT |
+    And the DAE "rig.dae" has a copy of the armature "Rig" named "RigCopy"
+    When I generate the skeletons
+    Then no file is skipped
+    And the output folder has the files "Rig.xml"
+    And the skeleton "Rig" has the bones "Root,Leaf"
 
   Scenario: No joints
     Given a DAE "rig.dae" with nodes:

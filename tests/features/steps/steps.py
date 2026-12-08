@@ -24,7 +24,9 @@ def render_nodes(rows):
         name = row["name"]
         # A row with an id and no name gives a node without a name attribute.
         identifier = row.get("id")
-        inner = "".join(render(child) for child in children.get(identifier or name, []) if identifier or name)
+        # A row can have its own key, so that two nodes may share a name.
+        key = row.get("key") or identifier or name
+        inner = "".join(render(child) for child in children.get(key, []) if key)
         if identifier:
             return "<node id=%s type=%s>%s</node>" % (quoteattr(identifier), quoteattr(row["type"]), inner)
         return "<node id=%s sid=%s name=%s type=%s>%s</node>" % (
@@ -73,6 +75,22 @@ def skin_xml(identifier, names, vertices):
 @given('a DAE "{filename}" with nodes:')
 def step_nodes(context, filename):
     dae(context, filename)["rows"] = [row.as_dict() for row in context.table]
+
+
+@given('the DAE "{filename}" has a copy of the armature "{name}" named "{copy}"')
+def step_armature_copy(context, filename, name, copy):
+    rows = dae(context, filename)["rows"]
+    keys = {name: copy}
+    copies = []
+    for row in rows:  # rows come parent first
+        parent = row["parent"]
+        if row["name"] == name and not parent:
+            copies.append({**row, "name": copy, "key": copy})
+        elif parent in keys:
+            key = row["name"] + "@" + copy
+            keys[row["name"]] = key
+            copies.append({**row, "parent": keys[parent], "key": key})
+    rows.extend(copies)
 
 
 @given('a DAE "{filename}" without a visual scene')
