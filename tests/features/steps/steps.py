@@ -22,7 +22,11 @@ def render_nodes(rows):
 
     def render(row):
         name = row["name"]
-        inner = "".join(render(child) for child in children.get(name, []) if name)
+        # A row with an id and no name gives a node without a name attribute.
+        identifier = row.get("id")
+        inner = "".join(render(child) for child in children.get(identifier or name, []) if identifier or name)
+        if identifier:
+            return "<node id=%s type=%s>%s</node>" % (quoteattr(identifier), quoteattr(row["type"]), inner)
         return "<node id=%s sid=%s name=%s type=%s>%s</node>" % (
             quoteattr("id_" + name),
             quoteattr(name),
@@ -201,11 +205,6 @@ def skeleton(context, name):
 def step_bones(context, name, bones):
     found = [bone.get("name") for bone in skeleton(context, name).find("standard_skeleton").iter("bone")]
     assert found == bones.split(","), found
-
-
-@then('the skeleton "{name}" has one bone with an empty name')
-def step_empty_bone(context, name):
-    assert [bone.get("name") for bone in skeleton(context, name).iter("bone")] == [""] * 2
 
 
 @then('the skeleton "{name}" maps the bones "{bones}"')

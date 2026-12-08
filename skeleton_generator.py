@@ -25,8 +25,9 @@ def fcollada_name(node):
     """Node name as FCollada's FCDEntity::CleanName stores it, which is what the loader compares.
 
     '.' and every other character outside [A-Za-z0-9_-] become '_', a leading non-letter becomes '_'.
+    A node without a name takes its id (FAXSceneImport.cpp).
     """
-    name = node.get("name", "")[:512]
+    name = (node.get("name") or node.get("id", ""))[:512]
     return re.sub(r"[^A-Za-z_]", "_", name[:1]) + re.sub(r"[^A-Za-z0-9_-]", "_", name[1:])
 
 
@@ -151,7 +152,11 @@ def build_skeleton(dae_path, weighted_only=False):
     else:
         raise ValueError("several root joints without a parent node, add a single root bone")
 
-    name = armature.get("name") if armature is not None else os.path.splitext(os.path.basename(dae_path))[0]
+    name = (
+        (armature.get("name") or armature.get("id"))
+        if armature is not None
+        else os.path.splitext(os.path.basename(dae_path))[0]
+    )
 
     skeletons = ET.Element("skeletons")
     standard = ET.SubElement(skeletons, "standard_skeleton", title=name.replace("_", " "), id=name.replace(" ", "_"))
