@@ -59,7 +59,10 @@ def get_weighted_joints(dae_root):
 
 
 def make_is_bone(weighted):
-    """Build the bone filter: joints that deform the mesh, or have a descendant that does (keeps hierarchy)."""
+    """Build the bone filter: joints that deform the mesh or carry a prop point, or have a descendant that does.
+
+    A prop point on a joint the skeleton does not list is silently dropped by the converter (PMDConvert.cpp).
+    """
     cache = {}
 
     def is_bone(node):
@@ -71,7 +74,7 @@ def make_is_bone(weighted):
             cache[node] = (
                 node.get("sid") in weighted
                 or node.get("id") in weighted
-                or any(is_bone(child) for child in node.findall(NS + "node"))
+                or any(is_bone(child) or PROP_POINT.match(fcollada_name(child)) for child in node.findall(NS + "node"))
             )
         return cache[node]
 

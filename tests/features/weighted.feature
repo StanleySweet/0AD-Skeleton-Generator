@@ -53,3 +53,20 @@ Feature: Export only the joints that deform the mesh
   Scenario: Without a skin everything is exported
     When I generate the skeletons with --weighted-only
     Then the skeleton "Rig" has the bones "Root,Spine,Head,Unused,Tip"
+
+  Scenario: Joints that carry a prop point are kept
+    Given a DAE "rig.dae" with nodes:
+      | name        | parent | type  |
+      | Rig         |        | NODE  |
+      | Root        | Rig    | JOINT |
+      | Head        | Root   | JOINT |
+      | Hand        | Root   | JOINT |
+      | prop-weapon | Hand   | NODE  |
+      | Foot        | Root   | JOINT |
+      | prop_foot   | Foot   | NODE  |
+      | Unused      | Root   | JOINT |
+    And the DAE "rig.dae" has a skin with weights:
+      | joint | weight |
+      | Head  | 1      |
+    When I generate the skeletons with --weighted-only
+    Then the skeleton "Rig" has the bones "Root,Head,Hand,Foot"

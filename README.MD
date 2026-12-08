@@ -25,7 +25,7 @@ Options:
 
 - `--input DIR`: folder with the .dae files (default: `input`).
 - `--output DIR`: folder for the skeleton .xml files (default: `output`).
-- `--weighted-only`: only export joints that deform the mesh, plus their parents. The skeleton then depends on the mesh, so generate it from the model, not from an animation-only export, and use the same file for the model and all its animations.
+- `--weighted-only`: only export joints that deform the mesh or carry a prop point (a `prop-` or `prop_` child), plus their parents. The skeleton then depends on the mesh, so generate it from the model, not from an animation-only export, and use the same file for the model and all its animations.
 
 The script exits with code 1 if any file was skipped.
 
